@@ -1,0 +1,217 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'app.dart';
+import 'core/services/oauth_return_error.dart';
+import 'core/services/smart_alerts.dart';
+import 'core/services/supabase_service.dart';
+import 'core/theme/app_colors.dart';
+import 'core/utils/formatters.dart';
+import 'providers/auth_provider.dart';
+import 'providers/budget_provider.dart';
+import 'providers/currency_provider.dart';
+import 'providers/expense_provider.dart';
+import 'providers/goal_provider.dart';
+import 'providers/income_provider.dart';
+import 'providers/recurring_expense_provider.dart';
+import 'models/app_notification.dart';
+import 'providers/category_provider.dart';
+import 'providers/language_provider.dart';
+import 'providers/lend_borrow_provider.dart';
+import 'providers/notif_prefs_provider.dart';
+import 'providers/notification_provider.dart';
+import 'providers/savings_provider.dart';
+import 'providers/theme_provider.dart';
+import 'providers/user_provider.dart';
+
+/// App entry point.
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Strip OAuth error parameters (?error=...&error_description=...) from
+  // the address bar BEFORE Supabase boots: with them still present,
+  // gotrue's URL listener throws an uncaught error during start-up and
+  // main() never reaches runApp — a blank page. The message is kept for
+  // the splash screen to surface on the login screen.
+  OAuthReturnError.capture(Uri.base);
+  // Connect to Supabase before the providers construct so they can load
+  // cloud data right away. No-op while SupabaseConfig still holds the
+  // placeholders — the app then runs fully on local sample data.
+  await SupabaseService.instance.init();
+  runApp(const _Providers());
+}
+
+class _Providers extends StatelessWidget {
+  const _Providers();
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => ThemeProvider()),
+        ChangeNotifierProvider(create: (_) => CurrencyProvider()),
+        ChangeNotifierProvider(create: (_) => ExpenseProvider()),
+        ChangeNotifierProvider(create: (_) => BudgetProvider()),
+        ChangeNotifierProvider(create: (_) => GoalProvider()),
+        ChangeNotifierProvider(create: (_) => NotificationProvider()),
+        ChangeNotifierProvider(create: (_) => SavingsProvider()),
+        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider(create: (_) => NotifPrefsProvider()),
+        ChangeNotifierProvider(create: (_) => UserProvider()),
+        ChangeNotifierProvider(create: (_) => LanguageProvider()),
+        ChangeNotifierProvider(create: (_) => IncomeProvider()),
+        ChangeNotifierProvider(create: (_) => LendBorrowProvider()),
+        ChangeNotifierProvider(create: (_) => RecurringExpenseProvider()),
+        ChangeNotifierProvider(create: (_) => CategoryProvider()),
+      ],
+      // NOT const: the Builder closure below is a runtime expression and
+      // a const context would reject it (dart2js: "Not a constant
+      // expression" — caught by CI in run 48058890077).
+      child: _ProviderLinks(
+        // Builder body keeps its original indentation on purpose — the
+        // placeholder comment lines below must stay byte-identical.
+        child: Builder(
+          builder: (context) {
+            final theme = context.watch<ThemeProvider>();
+            // While prefs are loading, render a plain splash-less placeholder
+            // so we don't flash the wrong theme.
+            if (!theme.isLoaded) {
+              return const MaterialApp(
+                debugShowCheckedModeBanner: false,
+                home: Material(
+                  color: AppColors.lightBackground,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              );
+            }
+            return const SpendSmartApp();
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Wires the cross-provider reaction behind "budget grows as income
+/// grows": whenever income or the monthly savings plan change, the
+/// budget is recomputed as income − savings (only while auto-budget is
+/// enabled — see BudgetProvider.autoAdjust).
+///
+/// Listeners are registered once here, at the top of the widget tree,
+/// so EVERY income/savings change anywhere in the app (Income screen,
+/// setup screen, another device via Supabase sync) updates the budget
+/// without each screen having to remember to do it.
+class _ProviderLinks extends StatefulWidget {
+  const _ProviderLinks({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ProviderLinks> createState() => _ProviderLinksState();
+}
+
+class _ProviderLinksState extends State<_ProviderLinks> {
+  RecurringExpenseProvider? _recurring;
+  NotificationProvider? _notifications;
+  NotifPrefsProvider? _notificationPrefs;
+  bool _checkingBills = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final income = context.read<IncomeProvider>();
+    final savings = context.read<SavingsProvider>();
+    final budget = context.read<BudgetProvider>();
+    // Recalculate only once the account's savings plan and budget mode
+    // are known — otherwise a fixed budget from the cloud would be
+    // overwritten by a guess made before the settings arrived.
+    void recalc() {
+      if (!savings.isLoaded || !budget.isLoaded) return;
+      budget.autoAdjust(income.totalIn(), savings.monthlyAmount);
+    }
+
+    void maybeRecalc() {
+      recalc();
+      if (savings.isLoaded && budget.isLoaded) {
+        income.removeListener(maybeRecalc);
+        savings.removeListener(maybeRecalc);
+        budget.removeListener(maybeRecalc);
+        income.addListener(recalc);
+        savings.addListener(recalc);
+      }
+    }
+
+    income.addListener(maybeRecalc);
+    savings.addListener(maybeRecalc);
+    budget.addListener(maybeRecalc);
+    recalc();
+
+    // NEW: bind the smart notification engine. SmartAlerts listens to
+    // the expense / goal / savings providers and pushes REAL
+    // notifications: budget thresholds (50/80/100%), weekly savings
+    // reminders while the monthly plan is unmet, and goal milestone +
+    // completion alerts. See core/services/smart_alerts.dart.
+    SmartAlerts.instance.bind(
+      expenses: context.read<ExpenseProvider>(),
+      budget: budget,
+      goals: context.read<GoalProvider>(),
+      savings: savings,
+      notifications: context.read<NotificationProvider>(),
+      prefs: context.read<NotifPrefsProvider>(),
+    );
+
+    _recurring = context.read<RecurringExpenseProvider>();
+    _notifications = context.read<NotificationProvider>();
+    _notificationPrefs = context.read<NotifPrefsProvider>();
+    _recurring!.addListener(_checkBillReminders);
+    _notificationPrefs!.addListener(_checkBillReminders);
+    _checkBillReminders();
+  }
+
+  Future<void> _checkBillReminders() async {
+    if (_checkingBills || !(_notificationPrefs?.billReminders ?? false)) return;
+    final recurring = _recurring;
+    final notifications = _notifications;
+    if (recurring == null || notifications == null || !recurring.isLoaded)
+      return;
+    _checkingBills = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final notified =
+          prefs.getStringList('spendsmart.bill_reminders.sent')?.toSet() ??
+          <String>{};
+      for (final bill in recurring.dueSoon) {
+        final due = bill.nextDue;
+        final stamp = '${bill.id}_${due.year}-${due.month}-${due.day}';
+        if (!notified.add(stamp)) continue;
+        final overdue = due.isBefore(DateTime.now());
+        notifications.push(
+          NotificationType.reminder,
+          title: overdue
+              ? '${bill.title} is overdue'
+              : '${bill.title} is due soon',
+          body:
+              '${Formatters.money(bill.amount)} · ${Formatters.dateShort(due)}',
+          icon: Icons.event_repeat_rounded,
+          color: AppColors.primaryPurple,
+        );
+      }
+      await prefs.setStringList(
+        'spendsmart.bill_reminders.sent',
+        notified.toList(),
+      );
+    } finally {
+      _checkingBills = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _recurring?.removeListener(_checkBillReminders);
+    _notificationPrefs?.removeListener(_checkBillReminders);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

@@ -1,0 +1,39 @@
+# ─── Flutter / Dart build artifacts (app is at repo root) ───
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+/release/
+generated_plugin_registrant.dart
+
+# ─── Secrets & environment (never commit) ───
+.env
+.env.*
+!.env.example
+supabase.env
+!supabase.env.example
+
+# ─── AI / agent session junk (never commit) ───
+tool-results/
+worklog.md
+
+# ─── IDE ───
+.idea/
+.vscode/
+*.iml
+.run/
+devtools_options.yaml
+
+# ─── OS ───
+.DS_Store
+Thumbs.db
+
+# ─── Misc local files ───
+download/
+upload/
+tmp/pdfs/
+*.zip
+*.log
+skills/
+node_modules/

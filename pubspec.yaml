@@ -1,0 +1,69 @@
+name: spendsmart
+description: "SpendSmart — a Flutter personal-finance app with optional Supabase cloud services."
+publish_to: "none"
+version: 3.0.0+2
+
+environment:
+  sdk: ">=3.13.2 <4.0.0"
+  flutter: ">=3.22.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  provider: ^6.1.2
+  fl_chart: ^0.69.0
+  shared_preferences: ^2.3.2
+  intl: ^0.19.0
+  image_picker: ^1.0.4
+  cached_network_image: ^3.4.1
+  supabase_flutter: ^2.18.3
+  speech_to_text: ^7.5.0
+  camera: ^0.12.2
+  google_mlkit_text_recognition: ^1.0.3
+  connectivity_plus: 6.1.4
+  local_auth: 3.0.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.13.1
+  flutter_native_splash: ^2.4.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+  fonts:
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+        - asset: assets/fonts/PlusJakartaSans-Italic.ttf
+          style: italic
+
+# ── Launcher Icons ──
+# Run: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: false
+  web:
+    generate: true
+    # The 1024px icon SOURCE lives outside assets/images so it is never
+    # bundled into the APK (assets/images/ is shipped wholesale).
+    image_path: "assets/icon/icon.png"
+  image_path: "assets/icon/icon.png"
+  adaptive_icon_background: "#FFFBD6"
+  adaptive_icon_foreground: "assets/icon/icon.png"
+  min_sdk_android: 21
+
+# ── Native Splash ──
+# Run: dart run flutter_native_splash:create
+flutter_native_splash:
+  color: "#FFFBD6"
+  image: "assets/images/logo.png"
+  android_12:
+    image: "assets/images/logo.png"
+    color: "#FFFBD6"
+  android: true
+  ios: false
+  web: false
